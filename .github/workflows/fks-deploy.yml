@@ -15,19 +15,14 @@
 #     service tokens auto-generate if missing (freddy pattern)
 #   - Independent cadence from the crypto-bot deploys
 # See: fks repo docs/ORYX.md
+#
+# MANUAL DISPATCH ONLY (2026-12-02, operator's call): this workflow is the
+# deploy gate for oryx. Images publish automatically from the fks repo, but
+# nothing deploys here until the operator runs this workflow by hand.
 # ============================================================================
 name: FKS Deploy
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/fks-deploy.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/fks-deploy.yml"
   workflow_dispatch:
     inputs:
       skip_deploy:
@@ -59,7 +54,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     if: |
-      github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' && inputs.skip_deploy != true
     steps:
       - name: 📥 Checkout code

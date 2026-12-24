@@ -18,6 +18,16 @@ x-logging: &default-logging
     max-file: "3"
 
 volumes:
+  # Media Service volumes
+  emby_data:
+  emby_cache:
+  emby_backup:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${BACKUP_DESTINATION:-/mnt/media/backup/emby}
+
   parlour_db:
   parlour_artwork:
   parlour_cache:

@@ -8,8 +8,9 @@ live crypto bot runs on princess from `nuniesmith/crypto`.
 |---|---|---|
 | Parlour | **Media Deploy** (`media-deploy.yml`, manual) | `/home/actions/media`, port 8585 on the tailnet |
 | Emby | **Media Deploy** with **emby** set to `update` or `restore` | same folder, ports 8096 and 8920 |
+| Immich | **Media Deploy** with **immich** ticked | same folder, port 2283 on the tailnet |
 
-Films, shows, music and books stay on sullivan, mounted here over Samba at
+Films, shows, music, books and photos stay on sullivan, mounted here over Samba at
 `/mnt/sullivan/media`. Databases and caches stay on oryx's own disk. See
 [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md) for the secrets.
 
@@ -25,7 +26,7 @@ Films, shows, music and books stay on sullivan, mounted here over Samba at
      --address 10.0.0.49 --user smb-oryx --uid "$(id -u actions)" --gid "$(id -g actions)"
    ```
 
-If sullivan is down when oryx boots, Parlour and Emby don't start, on purpose:
+If sullivan is down when oryx boots, nothing here starts, on purpose:
 with empty folders they would mark every title as deleted. Run Media Deploy once
 sullivan is back.
 
@@ -64,6 +65,37 @@ Run Media Deploy with **emby** set to `restore`, then check that films play from
 `http://100.113.72.63:8096`. To go back, run `docker stop emby` on oryx and
 `docker start emby` on sullivan. Remove Emby from sullivan's compose file only
 after the move works, and delete `emby-move` then: it holds password hashes.
+
+## Immich
+
+The photos live on sullivan: `photos/originals` is the library from before
+Immich, which Immich can only read, and `photos/immich` holds phone uploads.
+The database, thumbnails and converted videos stay on oryx.
+
+Copy the photos from freddy to sullivan. Run this on freddy; the originals
+there are only read:
+
+```bash
+ssh sullivan 'df -h /mnt/media'; du -sh /mnt/1tb/photos/originals
+docker run --rm -v /mnt/1tb/photos/originals:/s:ro alpine tar -cf - -C /s . |
+  ssh sullivan 'docker run --rm -i -v /mnt/media/photos:/d alpine sh -c "mkdir -p /d/originals && tar -xf - -C /d/originals && chown -R $(id -u actions):$(id -g actions) /d"'
+```
+
+Then compare every byte. Both lines must be the same:
+
+```bash
+SUM='cd /s && find . -type f -exec sha256sum {} + | sort | sha256sum'
+docker run --rm -v /mnt/1tb/photos/originals:/s:ro alpine sh -c "$SUM"
+ssh sullivan "docker run --rm -v /mnt/media/photos/originals:/s:ro alpine sh -c '$SUM'"
+```
+
+Run Media Deploy with **immich** ticked, then straight away:
+
+1. Open `http://100.113.72.63:2283` and create the admin account.
+2. Administration → Settings → Video Transcoding → Hardware Acceleration: NVENC.
+3. Administration → External Libraries: add `/photos/originals` and scan it.
+
+Faces and search use the RTX 3080 without any setting.
 
 ## Retired services
 

@@ -1,7 +1,7 @@
-# Media services on oryx: Emby and Parlour, with the RTX 3080 for video
-# conversion.
+# Media services on oryx: Emby, Parlour and Immich, with the RTX 3080 for video
+# conversion, faces and photo search.
 #
-# The films, shows, music and books stay on sullivan. Oryx mounts sullivan's
+# The films, shows, music, books and photos stay on sullivan. Oryx mounts sullivan's
 # Samba share at /mnt/sullivan/media (nuniesmith/scripts, src/smb). Databases,
 # artwork and caches stay on oryx's own disk: SQLite and Postgres must never
 # run over a network share.
@@ -25,6 +25,12 @@ volumes:
   parlour_artwork:
   parlour_cache:
   parlour_podcasts:
+
+  immich_postgres:
+  immich_models:
+  # Rebuilt from the photos, so they stay on the fast local disk.
+  immich_thumbs:
+  immich_encoded_video:
 
 # Custom networks for service isolation
 networks:
@@ -153,5 +159,100 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    networks:
+      - media
+
+  # =============================================================================
+  # PHOTOS
+  # =============================================================================
+
+  # immich - photo library and phone backup
+  # All four images move together: server and machine-learning must run the
+  # same version, and each release names the Postgres and Valkey it expects
+  # (docker-compose.yml on Immich's release page).
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4
+    container_name: immich-server
+    environment:
+      TZ: ${TZ:-America/Toronto}
+      DB_HOSTNAME: immich-postgres
+      DB_USERNAME: immich
+      DB_PASSWORD: ${IMMICH_DB_PASSWORD:?}
+      DB_DATABASE_NAME: immich
+      REDIS_HOSTNAME: immich-redis
+    ports:
+      - "100.113.72.63:2283:2283"
+    volumes:
+      # Phone uploads, on sullivan's share.
+      - { type: bind, source: /mnt/sullivan/media/photos/immich, target: /data, bind: { create_host_path: false } }
+      - immich_thumbs:/data/thumbs
+      - immich_encoded_video:/data/encoded-video
+      # The photos from before Immich. Read-only: Immich shows them as an
+      # external library and can never change or delete them.
+      - { type: bind, source: /mnt/sullivan/media/photos/originals, target: /photos/originals, read_only: true, bind: { create_host_path: false } }
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, compute, video, utility]
+    depends_on:
+      immich-postgres:
+        condition: service_healthy
+      immich-redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - media
+
+  # Faces and search.
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4-cuda
+    container_name: immich-machine-learning
+    environment:
+      TZ: ${TZ:-America/Toronto}
+    volumes:
+      - immich_models:/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - media
+
+  immich-redis:
+    image: docker.io/valkey/valkey:9
+    container_name: immich-redis
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - media
+
+  # Immich's own Postgres build, with the vector extensions it searches by.
+  immich-postgres:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    container_name: immich-postgres
+    environment:
+      POSTGRES_DB: immich
+      POSTGRES_USER: immich
+      POSTGRES_PASSWORD: ${IMMICH_DB_PASSWORD:?}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - immich_postgres:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: unless-stopped
+    logging: *default-logging
     networks:
       - media

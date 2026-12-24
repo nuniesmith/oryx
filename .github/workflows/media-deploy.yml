@@ -1,5 +1,5 @@
 # ============================================================================
-# Deploy Parlour and Emby to oryx
+# Deploy Parlour, Emby and Immich to oryx
 # ============================================================================
 # By hand, or from Parlour's CI once oryx is the household's server:
 #
@@ -12,6 +12,9 @@
 # `emby` is left alone unless asked for. `restore` replaces oryx's Emby data
 # with sullivan's export (README, "Moving Emby from sullivan") and keeps no
 # copy of what it replaces.
+#
+# `immich` starts or updates Immich. The photos must be on sullivan first
+# (README, "Immich").
 # ============================================================================
 name: 🍿 Media Deploy
 
@@ -34,6 +37,11 @@ on:
         type: choice
         options: [skip, update, restore]
         default: skip
+      immich:
+        description: "Start or update Immich"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,7 +113,7 @@ jobs:
             # Secrets are made here once and stay on oryx.
             umask 077
             touch .env
-            for key in PARLOUR_DB_PASSWORD PARLOUR_STREAM_SECRET; do
+            for key in PARLOUR_DB_PASSWORD PARLOUR_STREAM_SECRET IMMICH_DB_PASSWORD; do
               grep -q "^$key=." .env || echo "$key=$(openssl rand -hex 32)" >> .env
             done
             # Emby runs as the user who owns the mounted share.
@@ -125,7 +133,9 @@ jobs:
             RESTORE='${{ inputs.restore }}'
             IMAGE=ghcr.io/nuniesmith/parlour
             EMBY='${{ inputs.emby || 'skip' }}'
+            IMMICH='${{ inputs.immich }}'
             EXPORT=/mnt/sullivan/media/backup/parlour-move
+            PHOTOS=/mnt/sullivan/media/photos
             EMBY_EXPORT=/mnt/sullivan/media/backup/emby-move/config.tar
             umask 077
 
@@ -147,12 +157,19 @@ jobs:
                   || { echo "❌ oryx has no Emby data yet: run this with emby = restore"; exit 1; } ;;
             esac
 
+            if [ "$IMMICH" = true ]; then
+              # An empty folder would make Immich mark every photo as deleted.
+              [ -n "$(ls "$PHOTOS/originals" 2>/dev/null)" ] || { echo "❌ $PHOTOS/originals is missing or empty: copy the photos to sullivan first"; exit 1; }
+              mkdir -p "$PHOTOS/immich"
+            fi
+
             # Pulled before anything stops. Compose tracks `main`, so an exact
             # commit is tagged as it locally.
             docker pull --quiet "$IMAGE:${TAG:-main}"
             if [ -n "$TAG" ]; then docker tag "$IMAGE:$TAG" "$IMAGE:main"; fi
             docker compose pull --quiet parlour-db
             if [ "$EMBY" != skip ]; then docker compose pull --quiet emby; fi
+            if [ "$IMMICH" = true ]; then docker compose pull --quiet immich-server immich-machine-learning immich-redis immich-postgres; fi
             docker compose up -d --wait parlour-db
 
             # Parlour migrates its database when it starts, and an older image
@@ -188,21 +205,34 @@ jobs:
             docker exec parlour nvidia-smi --query-gpu=name,driver_version --format=csv,noheader </dev/null
             echo "✅ Parlour runs on oryx"
 
-            if [ "$EMBY" = skip ]; then exit 0; fi
-            if [ "$EMBY" = restore ]; then
-              echo "📦 Restoring sullivan's Emby export of $(date -r "$EMBY_EXPORT")"
-              docker compose rm --stop --force emby </dev/null
-              docker compose create emby </dev/null
-              docker run --rm -i -v media_emby_data:/to postgres:17 \
-                sh -c 'find /to -mindepth 1 -delete && tar -xf - -C /to' <"$EMBY_EXPORT"
+            if [ "$EMBY" != skip ]; then
+              if [ "$EMBY" = restore ]; then
+                echo "📦 Restoring sullivan's Emby export of $(date -r "$EMBY_EXPORT")"
+                docker compose rm --stop --force emby </dev/null
+                docker compose create emby </dev/null
+                docker run --rm -i -v media_emby_data:/to postgres:17 \
+                  sh -c 'find /to -mindepth 1 -delete && tar -xf - -C /to' <"$EMBY_EXPORT"
+              fi
+              if ! docker compose up -d --no-deps --pull never --wait --wait-timeout 600 emby; then
+                docker logs --tail 40 emby 2>&1 || true
+                echo "❌ Emby is not healthy"
+                exit 1
+              fi
+              # nvidia-smi can't start in Emby's image, which has no /lib64.
+              docker exec emby test -c /dev/nvidia0 </dev/null \
+                || { echo "❌ Emby runs, but has no GPU"; exit 1; }
+              echo "✅ Emby runs on oryx"
             fi
-            if ! docker compose up -d --no-deps --pull never --wait --wait-timeout 600 emby; then
-              docker logs --tail 40 emby 2>&1 || true
-              echo "❌ Emby is not healthy"
-              exit 1
+
+            if [ "$IMMICH" = true ]; then
+              if ! docker compose up -d --pull never --wait --wait-timeout 600 immich-server immich-machine-learning; then
+                docker logs --tail 40 immich-server 2>&1 || true
+                echo "❌ Immich is not healthy"
+                exit 1
+              fi
+              docker exec immich-machine-learning nvidia-smi --query-gpu=name --format=csv,noheader </dev/null
+              echo "✅ Immich runs on oryx"
             fi
-            docker exec emby nvidia-smi --query-gpu=name --format=csv,noheader </dev/null
-            echo "✅ Emby runs on oryx"
 
       - name: 📣 Notify
         if: always() && steps.request.outcome == 'success'
@@ -211,6 +241,6 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           title: "🍿 Media deploy on oryx"
-          description: "${{ inputs.revision || 'newest image' }}${{ inputs.restore && ', data restored from sullivan' || '' }}, Emby: ${{ inputs.emby || 'skip' }}"
+          description: "${{ inputs.revision || 'newest image' }}${{ inputs.restore && ', data restored from sullivan' || '' }}, Emby: ${{ inputs.emby || 'skip' }}${{ inputs.immich && ', Immich' || '' }}"
           status: ${{ steps.deploy.outcome == 'success' && 'success' || 'failure' }}
           include-repo-info: true

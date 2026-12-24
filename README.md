@@ -7,6 +7,7 @@ live crypto bot runs on princess from `nuniesmith/crypto`.
 | Service | Deploy | Where |
 |---|---|---|
 | Parlour | **Media Deploy** (`media-deploy.yml`, manual) | `/home/actions/media`, port 8585 on the tailnet |
+| Emby | **Media Deploy** with **emby** set to `update` or `restore` | same folder, ports 8096 and 8920 |
 
 Films, shows, music and books stay on sullivan, mounted here over Samba at
 `/mnt/sullivan/media`. Databases and caches stay on oryx's own disk. See
@@ -24,8 +25,8 @@ Films, shows, music and books stay on sullivan, mounted here over Samba at
      --address 10.0.0.49 --user smb-oryx --uid "$(id -u actions)" --gid "$(id -g actions)"
    ```
 
-If sullivan is down when oryx boots, Parlour doesn't start, on purpose: with
-empty folders it would mark every title as deleted. Run Media Deploy once
+If sullivan is down when oryx boots, Parlour and Emby don't start, on purpose:
+with empty folders they would mark every title as deleted. Run Media Deploy once
 sullivan is back.
 
 ## Moving Parlour from sullivan
@@ -46,6 +47,24 @@ so repeat both steps for the final move. Stop Parlour on sullivan before the
 final export, or anything watched in between is lost. The export holds password
 hashes: delete `parlour-move` afterwards.
 
+## Moving Emby from sullivan
+
+The copy keeps sullivan's server identity, users and watch history, so never
+run both at once: apps can't tell them apart. Stop Emby on sullivan and export:
+
+```bash
+docker stop emby
+sudo -u actions bash -euc '
+  umask 077; X=/mnt/media/backup/emby-move; mkdir -p $X
+  docker run --rm -v sullivan_emby_data:/from:ro postgres:17 tar -cf - --exclude=./cache -C /from . > $X/config.tar.part
+  mv $X/config.tar.part $X/config.tar; ls -lh $X'
+```
+
+Run Media Deploy with **emby** set to `restore`, then check that films play from
+`http://100.113.72.63:8096`. To go back, run `docker stop emby` on oryx and
+`docker start emby` on sullivan. Remove Emby from sullivan's compose file only
+after the move works, and delete `emby-move` then: it holds password hashes.
+
 ## Retired services
 
 | Service | Retired | Replaced by |
@@ -53,6 +72,6 @@ hashes: delete `parlour-move` afterwards.
 | `crypto-bot` | 2026-10-25 | The spawner-managed `crypto-regime` bot in the FKS stack. Removed from this repo so no deploy here can ever run a second trader. Its state stays on disk in `~/oryx/data/crypto-bot`. |
 | `btc-recorder` | 2026-11-05 | The FKS `btc` recorder (lake `/srv/fks-lake/raw/binance/usdm/btc`), which recorded beside it from 2026-10-26. The 10-27..11-04 comparison matched every liquidation (9,373 of 9,373). Its pre-lake history (10-14..10-25) was copied into the lake with sha256 verification. The original recording stays on disk in `~/oryx/data/btc-recorder`. |
 
-With both retired, this repo has no compose file and no push-triggered deploy
-of its own. `stop-standalone-crypto.yml` and `stop-btc-recorder.yml` are the
-one-off workflows that stopped them (idempotent, manual dispatch).
+With both retired, this repo has no push-triggered deploy of its own.
+`stop-standalone-crypto.yml` and `stop-btc-recorder.yml` are the one-off
+workflows that stopped them (idempotent, manual dispatch).

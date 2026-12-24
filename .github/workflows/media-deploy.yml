@@ -218,7 +218,9 @@ jobs:
                 echo "❌ Emby is not healthy"
                 exit 1
               fi
-              docker exec emby nvidia-smi --query-gpu=name --format=csv,noheader </dev/null
+              # nvidia-smi can't start in Emby's image, which has no /lib64.
+              docker exec emby test -c /dev/nvidia0 </dev/null \
+                || { echo "❌ Emby runs, but has no GPU"; exit 1; }
               echo "✅ Emby runs on oryx"
             fi
 

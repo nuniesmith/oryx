@@ -4,6 +4,15 @@ Settings → Secrets and variables → Actions. Secrets marked **auto** are
 generated on the host at deploy time when absent (same pattern as the freddy
 deploys); you only need to set the ones marked **manual**.
 
+## Parlour (used by `media-deploy.yml`)
+
+| Secret | Auto? | Purpose |
+|---|---|---|
+| `TMDB_API_KEY` | manual | film and show details; the same key sullivan's `.env` holds |
+
+Its database password and stream secret are generated on oryx at the first
+deploy. The Tailscale, SSH and Discord secrets below are shared.
+
 ## FKS stack (used by `fks-deploy.yml`)
 
 | Secret | Auto? | Purpose |

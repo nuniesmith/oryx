@@ -1,0 +1,89 @@
+# Media services on oryx: Parlour, with the RTX 3080 for video conversion.
+#
+# The films, shows, music and books stay on sullivan. Oryx mounts sullivan's
+# Samba share at /mnt/sullivan/media (nuniesmith/scripts, src/smb). Databases,
+# artwork and caches stay on oryx's own disk: SQLite and Postgres must never
+# run over a network share.
+#
+# Deployed to /home/actions/media by .github/workflows/media-deploy.yml.
+# Container names, media paths and the published port match sullivan's compose,
+# so Parlour's database moves over without edits.
+
+name: media
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+volumes:
+  parlour_db:
+  parlour_artwork:
+  parlour_cache:
+  parlour_podcasts:
+
+services:
+  parlour:
+    image: ghcr.io/nuniesmith/parlour:main
+    container_name: parlour
+    init: true
+    depends_on:
+      parlour-db:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-America/Toronto}
+      PARLOUR_DATABASE_URL: postgres://parlour:${PARLOUR_DB_PASSWORD:?}@parlour-db:5432/parlour?sslmode=disable
+      PARLOUR_PORT: 8585
+      PARLOUR_LOG_LEVEL: ${PARLOUR_LOG_LEVEL:-info}
+      PARLOUR_STREAM_SECRET: ${PARLOUR_STREAM_SECRET:?}
+      PARLOUR_COOKIE_SECURE: "false"
+      PARLOUR_TMDB_API_KEY: ${TMDB_API_KEY:-}
+      PARLOUR_PRETRANSCODE_UTC: ${PARLOUR_PRETRANSCODE_UTC:-}
+      PARLOUR_ARTWORK_DIR: /artwork
+      PARLOUR_CACHE_DIR: /cache
+      PARLOUR_SERVER_NAME: ${PARLOUR_SERVER_NAME:-Parlour (oryx)}
+    ports:
+      # Tailnet only, as on sullivan.
+      - "100.113.72.63:8585:8585"
+    volumes:
+      # Read-only. create_host_path: false makes Docker refuse to start Parlour
+      # while the share is missing. With the short syntax Docker would create
+      # empty folders instead, and a scan would see every title as deleted.
+      - { type: bind, source: /mnt/sullivan/media/movies, target: /media/movies, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /mnt/sullivan/media/shows, target: /media/shows, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /mnt/sullivan/media/music, target: /media/music, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /mnt/sullivan/media/music_videos, target: /media/music_videos, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /mnt/sullivan/media/edu, target: /media/edu, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /mnt/sullivan/media/books/audiobooks, target: /media/audiobooks, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /mnt/sullivan/media/ebooks, target: /media/ebooks, read_only: true, bind: { create_host_path: false } }
+      - parlour_artwork:/artwork
+      - parlour_cache:/cache
+      - parlour_podcasts:/podcasts
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+    logging: *default-logging
+
+  parlour-db:
+    image: postgres:17
+    container_name: parlour-db
+    environment:
+      POSTGRES_DB: parlour
+      POSTGRES_USER: parlour
+      POSTGRES_PASSWORD: ${PARLOUR_DB_PASSWORD:?}
+      TZ: ${TZ:-America/Toronto}
+    volumes:
+      - parlour_db:/var/lib/postgresql/data
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parlour -d parlour"]
+      interval: 10s
+      timeout: 5s
+      retries: 6

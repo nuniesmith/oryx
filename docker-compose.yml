@@ -82,7 +82,9 @@ services:
     ports:
       - "8096:8096"
       - "8920:8920"
-    restart: always
+    # Not "always": Docker would then start Emby at every boot, even after
+    # someone stopped it on purpose.
+    restart: unless-stopped
     logging: *default-logging
     healthcheck:
       # The image has wget but no curl. Emby itself serves this address.

@@ -52,7 +52,10 @@ services:
     deploy:
       resources:
         limits:
-          memory: 4G
+          # 16G: oryx has 64 GB, and Emby was hitting the old 4G cap
+          # (3.2-3.4G in use, library/live-TV queries timing out on the TV,
+          # 2026-12-25). Transcoding temp also lives in RAM-backed /tmp.
+          memory: 16G
         reservations:
           devices:
             - driver: nvidia

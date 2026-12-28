@@ -10,8 +10,10 @@ deploys); you only need to set the ones marked **manual**.
 |---|---|---|
 | `TMDB_API_KEY` | manual | film and show details; the same key sullivan's `.env` holds |
 
-Its database password and stream secret are generated on oryx at the first
-deploy. The Tailscale, SSH and Discord secrets below are shared.
+Its database password, stream secret, integration key and webhook token are
+generated on oryx at the first deploy, in `/home/actions/media/.env`.
+`PARLOUR_EMBY_API_KEY` goes there by hand ([README](../README.md), "Parlour's
+settings"). The Tailscale, SSH and Discord secrets below are shared.
 
 ## FKS stack (used by `fks-deploy.yml`)
 

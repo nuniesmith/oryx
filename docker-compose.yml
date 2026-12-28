@@ -113,7 +113,17 @@ services:
       PARLOUR_LOG_LEVEL: ${PARLOUR_LOG_LEVEL:-info}
       PARLOUR_STREAM_SECRET: ${PARLOUR_STREAM_SECRET:?}
       PARLOUR_COOKIE_SECURE: "false"
+      # princess, which passes on who is asking. Without it everyone is princess
+      # to Parlour, and one person's wrong PINs lock everyone out.
+      PARLOUR_TRUSTED_PROXIES: 100.118.181.48
       PARLOUR_TMDB_API_KEY: ${TMDB_API_KEY:-}
+      # For the API keys saved under Server > Integrations, and for what Sonarr
+      # and Radarr report.
+      PARLOUR_INTEGRATION_KEY: ${PARLOUR_INTEGRATION_KEY:?}
+      PARLOUR_WEBHOOK_TOKEN: ${PARLOUR_WEBHOOK_TOKEN:?}
+      # For the import of Emby's watch history. The key is made in Emby (README).
+      PARLOUR_EMBY_URL: http://emby:8096
+      PARLOUR_EMBY_API_KEY: ${PARLOUR_EMBY_API_KEY:-}
       PARLOUR_PRETRANSCODE_UTC: ${PARLOUR_PRETRANSCODE_UTC:-}
       PARLOUR_ARTWORK_DIR: /artwork
       PARLOUR_CACHE_DIR: /cache

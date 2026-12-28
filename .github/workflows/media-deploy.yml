@@ -113,9 +113,11 @@ jobs:
             # Secrets are made here once and stay on oryx.
             umask 077
             touch .env
-            for key in PARLOUR_DB_PASSWORD PARLOUR_STREAM_SECRET IMMICH_DB_PASSWORD; do
+            for key in PARLOUR_DB_PASSWORD PARLOUR_STREAM_SECRET PARLOUR_WEBHOOK_TOKEN IMMICH_DB_PASSWORD; do
               grep -q "^$key=." .env || echo "$key=$(openssl rand -hex 32)" >> .env
             done
+            # An AES-256 key: 32 bytes in base64.
+            grep -q '^PARLOUR_INTEGRATION_KEY=.' .env || echo "PARLOUR_INTEGRATION_KEY=$(openssl rand -base64 32)" >> .env
             # Emby runs as the user who owns the mounted share.
             { grep -vE '^(PUID|PGID)=' .env || true; printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)"; } > .env.new
             mv .env.new .env

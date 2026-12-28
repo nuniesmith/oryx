@@ -30,6 +30,44 @@ If sullivan is down when oryx boots, nothing here starts, on purpose:
 with empty folders they would mark every title as deleted. Run Media Deploy once
 sullivan is back.
 
+## Parlour's settings
+
+They are in `docker-compose.yml`, and the secret ones in `/home/actions/media/.env`,
+where Media Deploy makes them once.
+
+**Who is asking.** Parlour takes princess's word (100.118.181.48) for which device a
+request comes from. To check it, play something on a phone and open **Server →
+Sessions** in Parlour. The card shows the phone's own 100.x address, with no "as
+reported by proxy" note. If there is a note and it names 172.x.0.1, Tailscale hides
+princess behind Docker's own address
+([why](https://github.com/tailscale/tailscale/issues/10205)). Then run this on oryx:
+
+```bash
+tailscale debug prefs | grep -A3 AdvertiseRoutes   # must say null: no exit node, no subnet router
+sudo tailscale set --snat-subnet-routes=false
+```
+
+Emby and Immich see the devices' own addresses from then on too. Never run it on
+princess: it is an exit node, and devices going out through it would lose the internet.
+
+**The import of Emby's watch history** needs a key. In Emby, open **Advanced → Api
+Keys** and add one for Parlour. This asks for it and puts it in `.env`:
+
+```bash
+sudo -u actions bash -c 'F=/home/actions/media/.env; read -rsp "Emby API key: " K; echo
+  sed -i "/^PARLOUR_EMBY_API_KEY=/d" $F; echo "PARLOUR_EMBY_API_KEY=$K" >> $F'
+```
+
+Run Media Deploy, and use **Server → Library → Emby import** in Parlour. Delete the
+key in Emby once Emby is retired.
+
+**Keep a copy of `PARLOUR_INTEGRATION_KEY`** from `.env` in a password manager. It
+encrypts the API keys saved under **Server → Integrations**, and database backups
+don't hold it. Without it those keys have to be entered again.
+
+Sonarr and Radarr send `PARLOUR_WEBHOOK_TOKEN`, also from `.env`, as the header
+`X-Parlour-Token` ([how](https://github.com/nuniesmith/parlour/blob/main/docs/REQUESTS.md)).
+
 ## Moving Parlour from sullivan
 
 Export on sullivan. The files land on the share, so oryx can read them:
